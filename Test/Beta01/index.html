@@ -8,7 +8,7 @@
 
 <meta name="viewport" content="width=device-width,initial-scale=1">
 
-<title>Aldea de Bloques - Avance v0.4</title>
+<title>Aldea de Bloques - v0.1.1</title>
 
 <style>
 
@@ -16,23 +16,63 @@
 
   canvas{display:block}
 
-  #hud{position:fixed;top:0;left:0;right:0;height:40px;background:#000c;display:flex;gap:18px;align-items:center;padding:0 12px;font-size:14px;z-index:2}
+  #hud{position:fixed;top:0;left:0;right:0;height:40px;background:#000c;display:flex;gap:14px;align-items:center;padding:0 12px;font-size:14px;z-index:2;white-space:nowrap}
 
-  #panel{position:fixed;left:8px;top:52px;width:230px;background:#000c;padding:8px;border-radius:6px;z-index:2;display:flex;flex-direction:column;gap:6px}
+  #hud .map,#hud #hAge{font-size:11px;color:#9fd16b}
 
-  #panel h4{margin:4px 0 2px;font-size:13px;color:#ffd87a}
+  #hud #hTime{margin-left:auto;color:#ffd87a;font-variant-numeric:tabular-nums}
 
-  #panel small{color:#aaa;font-size:11px;line-height:1.4}
+  #hud .res{position:relative;cursor:help}
+
+  #hud .res .tip{display:none;position:absolute;top:100%;left:0;margin-top:6px;background:#000e;color:#ffd87a;border:1px solid #111;padding:4px 6px;border-radius:4px;font-size:11px;white-space:nowrap;z-index:5;pointer-events:none}
+
+  #hud .res:hover .tip{display:block}
 
   button{font-family:monospace;background:#3a4b2a;color:#fff;border:2px solid #111;padding:6px;cursor:pointer;text-align:left;font-size:12px}
 
   button:hover{background:#4e6a36}
 
-  button.sel{background:#7aa640;color:#000}
+  #bar{position:fixed;bottom:0;left:0;right:0;background:#000c;padding:6px;display:flex;align-items:flex-end;gap:8px;z-index:3}
 
-  button:disabled{opacity:.4;cursor:default}
+  #partida{position:relative;flex:0 0 auto}
 
-  #msg{position:fixed;bottom:10px;left:250px;background:#000c;padding:6px 10px;border-radius:4px;font-size:12px;z-index:2;max-width:70vw}
+  #partida>button.main{padding:6px 12px;font-size:12px;background:#2b3a22;color:#ffd87a;text-align:center}
+
+  #partida>button.main.on{background:#7aa640;color:#000}
+
+  #partidaMenu{display:none;position:absolute;bottom:100%;left:0;margin-bottom:6px;background:#000e;border:2px solid #111;border-radius:6px;padding:8px;width:200px;box-sizing:border-box;flex-direction:column;gap:6px}
+
+  #partidaMenu.open{display:flex}
+
+  #build{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
+
+  #build .tabs{display:flex;gap:4px}
+
+  #build .tabs button{text-align:center;padding:5px 12px;font-size:11px;background:#2b3a22}
+
+  #build .tabs button.on{background:#7aa640;color:#000}
+
+  #build .row{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;align-items:center}
+
+  #build .title{color:#ffd87a;font-size:12px;padding:0 6px}
+
+  .bt{position:relative;font-size:12px;padding:6px 10px;display:flex;align-items:center;gap:6px}
+
+  .bt.sel{background:#7aa640;color:#000}
+
+  .bt.off{background:#2a2f25;color:#888}
+
+  .bt svg{width:22px;height:22px;flex:0 0 auto;image-rendering:pixelated}
+
+  .bt .tip{display:none;position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:6px;background:#000e;color:#ffd87a;border:1px solid #111;padding:4px 6px;border-radius:4px;font-size:11px;white-space:nowrap;pointer-events:none}
+
+  .bt:hover .tip{display:block}
+
+  #build .empty{color:#aaa;font-size:11px;padding:6px}
+
+  #msg{position:fixed;top:48px;left:8px;background:#000c;padding:4px 10px;border-radius:4px;font-size:12px;z-index:2;max-width:60vw;display:flex;flex-direction:column;gap:2px;pointer-events:none}
+
+  #msg div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 </style>
 
@@ -42,9 +82,15 @@
 
 <div id="hud"></div>
 
-<div id="panel"></div>
-
 <div id="msg"></div>
+
+<div id="bar">
+
+  <div id="partida"></div>
+
+  <div id="build"></div>
+
+</div>
 
 <canvas id="c"></canvas>
 
@@ -54,43 +100,345 @@
 
 const CFG = {
 
-  version:'0.4.0', tile:32, mapW:48, mapH:36, seed:20240,
+  version:'0.1.1', tile:32, mapW:48, mapH:36,
 
-  startVillagers:3, villagerSpeed:1.6,
+  startVillagers:3, villagerSpeed:0.8,  // cuadros por segundo de los aldeanos (la mitad que antes)
 
-  gatherTime:60,          // segundos de juego por unidad (1 unidad por minuto)
+  villagerCost:{comida:5},  // coste de comprar un aldeano en el Centro
+
+  villagerHp:10,            // puntos de vida de cada aldeano (la barra roja cuenta de 10 en 10)
+
+  baseCap:5,                // aldeanos máximos sin casas
+
+  housePop:5,               // aldeanos extra que da cada casa TERMINADA
+
+  buildTime:20,           // segundos de juego que tarda en construirse un edificio (lo hace 1 aldeano)
+
+  gatherTime:60,          // segundos de juego por unidad de madera, piedra, metal o pescado (1 min)
 
   perTileWorkers:1,       // cada recurso del mapa admite 1 aldeano a la vez
 
-  infiniteResources:true, // los recursos del mapa no se agotan
+  resAmount:15,           // unidades de cada yacimiento (y de cada cuadro de lago) antes de agotarse
 
   carryMax:3,             // unidades que lleva un aldeano antes de depositar
 
-  farmTime:4, eatRate:0.03, spawnEvery:12, housePop:4, baseCap:3,
+  zoneRad:2,              // cuadros alrededor de aserradero, cantera, mina y cabaña donde sus aldeanos recogen
 
-  dayLen:180, saveKey:'aldea-bloques-v1'
+  farmTime:60,            // segundos de juego por unidad de comida producida en la granja (1 min)
+
+  foodEverySec:180,       // cada aldeano consume 1 comida cada 3 minutos de juego
+
+  lakeMin:8, lakeMax:12,  // cuadros de agua de cada lago (uno por mapa)
+
+  obstMinDist:13,         // distancia mínima (en cuadros) del Centro a montañas, quebradas y ruinas
+
+  obstDensity:0.07,       // proporción aproximada del mapa que ocupan los obstáculos
+
+  dayLen:180, saveKey:'aldea-bloques-v4',
+
+  blobRad:{tree:3, stone:2, metal:2},
+
+  themes:{
+
+    bosque:{name:'Bosque', ground:'grass',
+
+      deposits:{tree:12, stone:4, metal:3},
+
+      ring:{res:'tree', count:8, min:6, max:12}},
+
+    montana:{name:'Montaña', ground:'rock',
+
+      deposits:{stone:14, tree:4, metal:3},
+
+      ring:{res:'stone', count:9, min:6, max:13}},
+
+    desierto:{name:'Desierto', ground:'sand',
+
+      deposits:{metal:12, stone:4, tree:3},
+
+      ring:{res:'metal', count:7, min:6, max:12}}
+
+  }
 
 };
+
+// Edades: cada una desbloquea sus edificios (AGE_REQ). Empieza en 'madera'.
+
+const AGES={madera:{name:'Madera',lvl:0}, piedra:{name:'Piedra',lvl:1}};
+
+// Costo de avanzar de Edad de Madera a Edad de Piedra
+
+const AGE_UP={cost:{madera:20,piedra:40,metal:10,comida:10}};
+
+// Edad mínima necesaria para cada edificio
+
+const AGE_REQ={
+
+  casa:'madera',aserradero:'madera',cantera:'madera',mina:'madera',granja:'madera',cabana:'madera',
+
+  mercado:'piedra',herrero:'piedra',establo:'piedra',cuartel:'piedra',torre:'piedra'
+
+};
+
+const unlocked=t=>AGES[S.age].lvl>=AGES[AGE_REQ[t]].lvl;
+
+// Mejoras de los edificios de recolección: cada nivel suma `step` a la velocidad (10%)
+
+// `max` opcional: nivel máximo propio del edificio (si no, se usa maxLevel)
+
+const UPG = {
+
+  step:0.10,
+
+  maxLevel:5,               // nivel máximo por defecto (+50% de velocidad)
+
+  aserradero:{name:'Hacha de madera', max:1, cost:{madera:10,piedra:10,comida:5}},
+
+  cantera:{name:'Pala de madera', cost:{madera:10,piedra:10}},
+
+  mina:{name:'Picota de madera', cost:{piedra:15,metal:5}},
+
+  granja:{name:'Azada de madera', cost:{madera:10,comida:5}},
+
+  cabana:{name:'Caña de pesca', cost:{madera:10,piedra:5}}
+
+};
+
+// Costos de todos los edificios (cuartel y torre asignados por el asistente, ajustables)
 
 const COST = {
 
   casa:{madera:10,piedra:5}, aserradero:{madera:15,piedra:5},
 
-  cantera:{madera:10,piedra:10}, mina:{madera:15,piedra:15}, granja:{madera:12}
+  cantera:{madera:10,piedra:10}, mina:{madera:15,piedra:15}, granja:{madera:12},
+
+  cabana:{madera:12,piedra:5},
+
+  mercado:{madera:20,piedra:10}, herrero:{madera:15,piedra:15,metal:5}, establo:{madera:15,comida:10},
+
+  cuartel:{madera:20,piedra:15,metal:5}, torre:{madera:10,piedra:20}
 
 };
 
-const NAME = {centro:'Centro',casa:'Casa (+pob.)',aserradero:'Aserradero',cantera:'Cantera',mina:'Mina',granja:'Granja'};
+const NAME = {centro:'Centro',casa:'Casa',aserradero:'Aserradero',cantera:'Cantera',mina:'Mina',granja:'Granja',
 
-const SLOTS = {aserradero:3,cantera:3,mina:2,granja:3};
+  cabana:'Cabaña de pesca',mercado:'Mercado',herrero:'Herrero',establo:'Establo',cuartel:'Cuartel',torre:'Torre'};
 
-const RES_OF = {aserradero:'tree',cantera:'stone',mina:'metal'};
+const MENU = {
 
-const RES_NAME = {tree:'madera',stone:'piedra',metal:'metal'};
+  produccion:{label:'Producción', items:['casa','aserradero','cantera','mina','granja','cabana','mercado','herrero','establo']},
 
-const RES_COL = {madera:'#9b6b3a',piedra:'#b0b0b0',metal:'#e0b03c'};
+  militar:{label:'Militar', items:['cuartel','torre']},
 
-const WALL = {centro:'#c9a66b',casa:'#b8733a',aserradero:'#8a5a2c',cantera:'#808080',mina:'#5d5d78',granja:'#d8c44e'};
+  otros:{label:'Por definir', items:[]}
+
+};
+
+const SLOTS = {aserradero:3,cantera:3,mina:2,granja:3,cabana:2};
+
+// Recurso que trabaja cada edificio de recolección (la cabaña pesca en el agua)
+
+const RES_OF = {aserradero:'tree',cantera:'stone',mina:'metal',cabana:'water'};
+
+// Nombre del recurso que entra en el almacén (clave de S.res). El agua (pesca) da comida.
+
+const RES_NAME = {tree:'madera',stone:'piedra',metal:'metal',water:'comida'};
+
+// Nombre de cada tipo de recurso del mapa en los mensajes y en el panel
+
+const KIND_NAME = {tree:'madera',stone:'piedra',metal:'metal',water:'peces'};
+
+const KIND_BTN = {tree:'Madera',stone:'Piedra',metal:'Metal',water:'Pescar'};
+
+// Edificio que trabaja cada recurso (si está terminado, la tarea del aldeano va normal a ese edificio)
+
+const BUILD_OF = {tree:'aserradero',stone:'cantera',metal:'mina',water:'cabana'};
+
+const PHASE_TXT = {seek:'buscando', go:'yendo', gather:'recogiendo', store:'llevando'};
+
+const RES_COL = {madera:'#9b6b3a',piedra:'#b0b0b0',metal:'#e0b03c',comida:'#7ac943'};
+
+const WALL = {centro:'#c9a66b',casa:'#b8733a',aserradero:'#8a5a2c',cantera:'#808080',mina:'#5d5d78',granja:'#d8c44e',
+
+  cabana:'#3f7fa8',mercado:'#c2517a',herrero:'#4a4a4a',establo:'#7b5e3b',cuartel:'#7a2e2e',torre:'#9aa3ad'};
+
+const GROUND=['grass','rock','sand'];
+
+const DEPOSIT=['tree','stone','metal'];
+
+// Tipos de obstáculo (montañas, quebradas y construcciones antiguas)
+
+const OBST_KINDS=['montana','quebrada','ruina'];
+
+// Iconos en píxeles (12x12). Paleta: D = contorno, L = madera clara, H = mango, W = hilo blanco
+
+const PAL={D:'#3b2612',L:'#c8995a',H:'#6b4423',W:'#e8e8e8'};
+
+const ICON_ROWS={
+
+  cantera:[ // pala de madera
+
+    '......DDDD..',
+
+    '.....DLLLLD.',
+
+    '.....DLLLLD.',
+
+    '......DLLD..',
+
+    '......HD....',
+
+    '.....H......',
+
+    '....H.......',
+
+    '...H........',
+
+    '..H.........',
+
+    '.H..........',
+
+    'H...........',
+
+    '............'],
+
+  mina:[ // picota de madera
+
+    '....DDDDDD..',
+
+    '..DDLLLLLLD.',
+
+    '.DL.....LLD.',
+
+    '.D...HHD....',
+
+    '....H.......',
+
+    '...H........',
+
+    '..H.........',
+
+    '.H..........',
+
+    'H...........',
+
+    '............',
+
+    '............',
+
+    '............'],
+
+  granja:[ // azada de madera
+
+    '........DDDD',
+
+    '........DLLD',
+
+    '.......HDDD.',
+
+    '......H.....',
+
+    '.....H......',
+
+    '....H.......',
+
+    '...H........',
+
+    '..H.........',
+
+    '.H..........',
+
+    'H...........',
+
+    '............',
+
+    '............'],
+
+  cabana:[ // caña de pescar: vara diagonal, hilo blanco y anzuelo
+
+    '..........L.',
+
+    '.........LW.',
+
+    '........L.W.',
+
+    '.......L..W.',
+
+    '......L...W.',
+
+    '.....L....W.',
+
+    '....L.....W.',
+
+    '...L.....DD.',
+
+    '..L.........',
+
+    '.HD.........',
+
+    'H...........',
+
+    'D...........']
+
+};
+
+// Icono de hacha de madera al estilo de los bloques de Minecraft (dibujo propio, en píxeles)
+
+const AXE_SVG=`<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+
+  <rect x="2" y="13" width="2" height="2" fill="#3b2612"/>
+
+  <rect x="3" y="12" width="2" height="2" fill="#6b4423"/>
+
+  <rect x="4" y="11" width="2" height="2" fill="#6b4423"/>
+
+  <rect x="5" y="10" width="2" height="2" fill="#6b4423"/>
+
+  <rect x="6" y="9" width="2" height="2" fill="#6b4423"/>
+
+  <rect x="7" y="8" width="2" height="2" fill="#6b4423"/>
+
+  <rect x="8" y="7" width="2" height="2" fill="#3b2612"/>
+
+  <rect x="7" y="2" width="2" height="2" fill="#3b2612"/>
+
+  <rect x="9" y="2" width="4" height="2" fill="#c8995a"/>
+
+  <rect x="9" y="4" width="4" height="2" fill="#c8995a"/>
+
+  <rect x="11" y="6" width="3" height="2" fill="#c8995a"/>
+
+  <rect x="13" y="4" width="1" height="2" fill="#3b2612"/>
+
+  <rect x="13" y="2" width="1" height="2" fill="#3b2612"/>
+
+  <rect x="9" y="6" width="2" height="1" fill="#3b2612"/>
+
+  <rect x="8" y="5" width="1" height="2" fill="#3b2612"/>
+
+  <rect x="9" y="1" width="4" height="1" fill="#3b2612"/>
+
+</svg>`;
+
+// Convierte una matriz de caracteres en un SVG de píxeles
+
+function pixelSvg(rows,title){
+
+  let r='';
+
+  rows.forEach((row,y)=>{for(let x=0;x<row.length;x++){const c=PAL[row[x]];
+
+    if(c)r+=`<rect x="${x}" y="${y}" width="1" height="1" fill="${c}"/>`}});
+
+  return `<svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-label="${title}">${r}</svg>`;
+
+}
+
+const ICON_HTML={aserradero:AXE_SVG,cantera:pixelSvg(ICON_ROWS.cantera,'Pala de madera'),
+
+  mina:pixelSvg(ICON_ROWS.mina,'Picota de madera'),granja:pixelSvg(ICON_ROWS.granja,'Azada de madera'),
+
+  cabana:pixelSvg(ICON_ROWS.cabana,'Caña de pesca')};
 
 /* ===== UTILIDADES ===== */
 
@@ -98,37 +446,223 @@ function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a
 
 function hsh(x,y){const h=Math.sin(x*12.9898+y*78.233)*43758.5453;return h-Math.floor(h)}
 
-/* ===== ESTADO (puro datos: fácil de serializar y, luego, de enviar a un servidor) ===== */
+function fmtTime(s){return s>=60?(s/60)+' min':s+' s'}
 
-function makeWorld(){
+// Reloj de la partida: mm:ss, o h:mm:ss a partir de una hora
 
-  const rng=mulberry(CFG.seed), g=[];
+function fmtClock(s){
 
-  for(let y=0;y<CFG.mapH;y++){const row=[];for(let x=0;x<CFG.mapW;x++)row.push({t:'grass',n:0});g.push(row);}
+  const t=Math.floor(s), h=Math.floor(t/3600), m=Math.floor((t%3600)/60), x=t%60;
+
+  const p=n=>String(n).padStart(2,'0');
+
+  return h>0?`${h}:${p(m)}:${p(x)}`:`${p(m)}:${p(x)}`;
+
+}
+
+const priceTxt=c=>Object.entries(c).map(([k,v])=>`${v} ${k}`).join(', ');
+
+const costTxt=t=>priceTxt(COST[t]);
+
+const villagerCostTxt=()=>priceTxt(CFG.villagerCost);
+
+const isDone=b=>b.done!==false;
+
+// Velocidad de un edificio según sus mejoras: 1 + 10% por nivel (las obras antiguas tienen nivel 0)
+
+const speedMult=b=>1+UPG.step*(b.lvl||0);
+
+const gatherTimeOf=b=>CFG.gatherTime/speedMult(b);
+
+const farmTimeOf=b=>CFG.farmTime/speedMult(b);
+
+const pctTxt=b=>`+${Math.round(UPG.step*100*(b.lvl||0))}%`;
+
+// Nivel máximo de la mejora de un edificio
+
+const maxOf=b=>{const u=UPG[b.type];return (u&&u.max)||UPG.maxLevel};
+
+// Zona de trabajo: el edificio más CFG.zoneRad cuadros por cada lado (recurso dentro de la zona)
+
+const zoneOf=b=>({
+
+  x0:Math.max(0,b.x-CFG.zoneRad),y0:Math.max(0,b.y-CFG.zoneRad),
+
+  x1:Math.min(CFG.mapW-1,b.x+b.w-1+CFG.zoneRad),y1:Math.min(CFG.mapH-1,b.y+b.h-1+CFG.zoneRad)
+
+});
+
+const inZone=(z,x,y)=>x>=z.x0&&x<=z.x1&&y>=z.y0&&y<=z.y1;
+
+/* ===== GENERACIÓN DEL MAPA ===== */
+
+// Lago: crece desde un cuadro al azar (lejos del Centro) hasta tener lakeMin..lakeMax cuadros contiguos
+
+function addLake(g,th,rng,cx,cy){
+
+  const size=CFG.lakeMin+Math.floor(rng()*(CFG.lakeMax-CFG.lakeMin+1));
+
+  const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+
+  for(let tries=0;tries<500;tries++){
+
+    const sx=Math.floor(rng()*CFG.mapW), sy=Math.floor(rng()*CFG.mapH);
+
+    if(Math.hypot(sx-cx,sy-cy)<8||g[sy][sx].t!==th.ground)continue;
+
+    const cells=[{x:sx,y:sy}], seen=new Set([sy*CFG.mapW+sx]);
+
+    let steps=0;
+
+    while(cells.length<size&&steps++<2000){
+
+      const base=cells[Math.floor(rng()*cells.length)];
+
+      const [dx,dy]=dirs[Math.floor(rng()*4)];
+
+      const nx=base.x+dx, ny=base.y+dy;
+
+      if(nx<0||ny<0||nx>=CFG.mapW||ny>=CFG.mapH)continue;
+
+      const k=ny*CFG.mapW+nx;
+
+      if(seen.has(k)||g[ny][nx].t!==th.ground)continue;
+
+      seen.add(k);cells.push({x:nx,y:ny});
+
+    }
+
+    if(cells.length<size)continue;
+
+    for(const c of cells)g[c.y][c.x]={t:'water',n:CFG.resAmount};
+
+    return;
+
+  }
+
+}
+
+// ¿Se puede llegar desde el Centro a todos los cuadros que no son obstáculo? (BFS)
+
+function todoAlcanzable(g,cx,cy){
+
+  const W=CFG.mapW,H=CFG.mapH,dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+
+  const seen=new Uint8Array(W*H), cola=[[cx,cy]];
+
+  seen[cy*W+cx]=1;
+
+  let visitados=1;
+
+  for(let i=0;i<cola.length;i++){
+
+    const [x,y]=cola[i];
+
+    for(const [dx,dy] of dirs){
+
+      const nx=x+dx, ny=y+dy;
+
+      if(nx<0||ny<0||nx>=W||ny>=H)continue;
+
+      const k=ny*W+nx;
+
+      if(seen[k]||g[ny][nx].t==='obst')continue;
+
+      seen[k]=1;visitados++;cola.push([nx,ny]);
+
+    }
+
+  }
+
+  let libres=0;
+
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(g[y][x].t!=='obst')libres++;
+
+  return visitados===libres;
+
+}
+
+// Obstáculos (montañas, quebradas y ruinas) sobre tierra libre, nunca a menos de obstMinDist del Centro.
+
+// Se colocan en racimos cortos; si el mapa queda partido, se deshace el intento y se prueba de nuevo.
+
+function addObstacles(g,th,rng,cx,cy){
+
+  const W=CFG.mapW,H=CFG.mapH,dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+
+  const libre=(x,y)=>x>=0&&y>=0&&x<W&&y<H&&g[y][x].t===th.ground&&Math.hypot(x-cx,y-cy)>=CFG.obstMinDist;
+
+  const objetivo=Math.floor(W*H*CFG.obstDensity);
+
+  for(let intento=0;intento<50;intento++){
+
+    const puestos=[];
+
+    let guardia=0;
+
+    while(puestos.length<objetivo&&guardia++<5000){
+
+      let x=Math.floor(rng()*W), y=Math.floor(rng()*H);
+
+      const tipo=OBST_KINDS[Math.floor(rng()*OBST_KINDS.length)];
+
+      const largo=3+Math.floor(rng()*6);
+
+      for(let i=0;i<largo;i++){
+
+        if(libre(x,y)){g[y][x]={t:'obst',k:tipo,n:0};puestos.push([x,y])}
+
+        const [dx,dy]=dirs[Math.floor(rng()*4)];
+
+        x+=dx;y+=dy;
+
+      }
+
+    }
+
+    if(todoAlcanzable(g,cx,cy))return;
+
+    for(const [x,y] of puestos)g[y][x]={t:th.ground,n:0};
+
+  }
+
+}
+
+function makeWorld(theme,seed){
+
+  const th=CFG.themes[theme], rng=mulberry(seed), g=[];
+
+  for(let y=0;y<CFG.mapH;y++){const row=[];for(let x=0;x<CFG.mapW;x++)row.push({t:th.ground,n:0});g.push(row);}
 
   const cx=CFG.mapW/2, cy=CFG.mapH/2;
 
-  function blob(type,count,rad){
+  function blob(type,minD,maxD){
 
-    for(let k=0;k<count;k++){
+    const rad=CFG.blobRad[type];
 
-      let bx,by,tries=0;
+    let bx,by,tries=0;
 
-      do{bx=Math.floor(rng()*CFG.mapW);by=Math.floor(rng()*CFG.mapH);tries++}
+    for(;;){
 
-      while(Math.hypot(bx-cx,by-cy)<8&&tries<50);
+      bx=Math.floor(rng()*CFG.mapW);by=Math.floor(rng()*CFG.mapH);
 
-      for(let y=by-rad;y<=by+rad;y++)for(let x=bx-rad;x<=bx+rad;x++){
+      const d=Math.hypot(bx-cx,by-cy);
 
-        if(x<0||y<0||x>=CFG.mapW||y>=CFG.mapH)continue;
+      const ok=minD==null?d>=8:(d>=minD&&d<=maxD);
 
-        if(g[y][x].t!=='grass')continue;
+      if(ok||++tries>=500)break;
 
-        if(Math.hypot(x-bx,y-by)<=rad*(0.6+rng()*0.5)){
+    }
 
-          g[y][x]={t:type,n:0};
+    for(let y=by-rad;y<=by+rad;y++)for(let x=bx-rad;x<=bx+rad;x++){
 
-        }
+      if(x<0||y<0||x>=CFG.mapW||y>=CFG.mapH)continue;
+
+      if(g[y][x].t!==th.ground)continue;
+
+      if(Math.hypot(x-bx,y-by)<=rad*(0.6+rng()*0.5)){
+
+        g[y][x]={t:type,n:CFG.resAmount};
 
       }
 
@@ -136,31 +670,53 @@ function makeWorld(){
 
   }
 
-  blob('tree',6,3);
+  const r=th.ring;
 
-  blob('stone',3,2);
+  for(let k=0;k<r.count;k++)blob(r.res,r.min,r.max);
 
-  blob('metal',2,2);
+  for(const [type,count] of Object.entries(th.deposits)){
 
-  blob('water',1,3);
+    const left=count-(type===r.res?r.count:0);
+
+    for(let k=0;k<left;k++)blob(type,null,null);
+
+  }
+
+  addLake(g,th,rng,cx,cy);
+
+  addObstacles(g,th,rng,cx,cy);
 
   for(let y=0;y<CFG.mapH;y++)for(let x=0;x<CFG.mapW;x++)
 
-    if(Math.hypot(x-cx,y-cy)<5&&g[y][x].t!=='water')g[y][x]={t:'grass',n:0};
+    if(Math.hypot(x-cx,y-cy)<5&&g[y][x].t!=='water')g[y][x]={t:th.ground,n:0};
 
   return g;
 
 }
 
-function newVillager(x,y){return {id:S.nextId++,x,y,state:'idle',job:null,target:null,carry:0,ct:null,timer:0,wait:0}}
+/* ===== ESTADO ===== */
+
+function newVillager(x,y){return {id:S.nextId++,x,y,hp:CFG.villagerHp,state:'idle',job:null,task:null,nextKind:null,target:null,dest:null,carry:0,ct:null,timer:0,wait:0}}
 
 function newState(){
 
-  const st={time:0,grid:makeWorld(),res:{madera:30,piedra:20,metal:10,comida:30},
+  const keys=Object.keys(CFG.themes);
 
-    buildings:[{id:1,type:'centro',x:CFG.mapW/2-1,y:CFG.mapH/2-1,w:2,h:2}],
+  const theme=keys[Math.floor(Math.random()*keys.length)];
 
-    villagers:[],nextId:2,spawnT:0,starve:0,log:['Bienvenido a tu aldea. Construye casas y granjas.']};
+  const seed=Math.floor(Math.random()*2147483647);
+
+  const st={time:0,theme,seed,ground:CFG.themes[theme].ground,grid:makeWorld(theme,seed),
+
+    age:'madera',
+
+    res:{madera:30,piedra:20,metal:10,comida:30},
+
+    buildings:[{id:1,type:'centro',x:CFG.mapW/2-1,y:CFG.mapH/2-1,w:2,h:2,done:true}],
+
+    villagers:[],nextId:2,starve:0,
+
+    log:[`Bienvenido a tu aldea (mapa de ${CFG.themes[theme].name.toLowerCase()}). Edad de Madera: compra aldeanos en el Centro.`]};
 
   S=st;
 
@@ -170,7 +726,21 @@ function newState(){
 
 }
 
-function loadState(){try{const s=JSON.parse(localStorage.getItem(CFG.saveKey));return s&&s.grid?s:null}catch(e){return null}}
+// Las partidas guardadas antes de v0.23.0 no tienen edad: se cargan en Edad de Madera.
+
+// Los aldeanos guardados antes de v0.24.0 no tienen vida: reciben la vida completa.
+
+// Los aldeanos guardados antes de v0.25.0 no tienen tarea: reciben task = null.
+
+// Los aldeanos guardados antes de v0.26.0 no tienen orden pendiente: reciben nextKind = null.
+
+// Añadir la cabaña de pesca no cambia el formato de guardado: la clave sigue siendo aldea-bloques-v4.
+
+// El cronómetro usa S.time, que ya se guarda con la partida: no hace falta un campo nuevo.
+
+// Los obstáculos se guardan dentro del mapa (tipo 'obst'); las partidas anteriores no los tienen.
+
+function loadState(){try{const s=JSON.parse(localStorage.getItem(CFG.saveKey));if(!s||!s.grid||!s.theme)return null;s.age=AGES[s.age]?s.age:'madera';(s.villagers||[]).forEach(v=>{if(v.hp==null)v.hp=CFG.villagerHp;if(v.task===undefined)v.task=null;if(v.nextKind===undefined)v.nextKind=null;if(v.dest===undefined)v.dest=null});return s}catch(e){return null}}
 
 let S;
 
@@ -188,15 +758,17 @@ const occupied=(x,y)=>S.buildings.some(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h);
 
 const workers=b=>S.villagers.filter(v=>v.job===b.id).length;
 
-const cap=()=>CFG.baseCap+CFG.housePop*S.buildings.filter(b=>b.type==='casa').length;
+const cap=()=>CFG.baseCap+CFG.housePop*S.buildings.filter(b=>b.type==='casa'&&isDone(b)).length;
 
 const can=c=>Object.entries(c).every(([k,v])=>S.res[k]>=v);
 
 const pay=c=>{for(const[k,v]of Object.entries(c))S.res[k]-=v};
 
-function log(m){S.log.unshift(m);S.log=S.log.slice(0,4)}
+// Aldeano libre: sin trabajo ni tarea puntual
 
-// ¿Está este tile de recurso ocupado por otro aldeano que va o recolecta en él?
+const isFree=v=>!v.job&&!v.task;
+
+function log(m){S.log.unshift(m);S.log=S.log.slice(0,4)}
 
 function claimed(x,y,self){
 
@@ -204,23 +776,41 @@ function claimed(x,y,self){
 
 }
 
-function anyRes(type){
+// Unidades de un recurso en todo el mapa (zona=null) o dentro de una zona
 
-  return S.grid.some(row=>row.some(t=>t.t===type));
+function countRes(type,zone){
+
+  let n=0;
+
+  for(let y=0;y<CFG.mapH;y++)for(let x=0;x<CFG.mapW;x++){
+
+    if(zone&&!inZone(zone,x,y))continue;
+
+    const t=S.grid[y][x];
+
+    if(t.t===type&&t.n>0)n+=t.n;
+
+  }
+
+  return n;
 
 }
 
-// Recurso libre más cercano a un punto (el edificio del aldeano, no su posición actual)
+const anyRes=type=>countRes(type,null)>0;
 
-function nearestFreeRes(type,x,y,self){
+// Yacimiento libre más cercano del tipo; si se pasa zona, solo dentro de ella
+
+function nearestFreeRes(type,x,y,self,zone){
 
   let best=null,bd=1e9;
 
   for(let yy=0;yy<CFG.mapH;yy++)for(let xx=0;xx<CFG.mapW;xx++){
 
+    if(zone&&!inZone(zone,xx,yy))continue;
+
     const t=S.grid[yy][xx];
 
-    if(t.t!==type||claimed(xx,yy,self))continue;
+    if(t.t!==type||t.n<=0||claimed(xx,yy,self))continue;
 
     const d=Math.hypot(xx+.5-x,yy+.5-y);
 
@@ -232,29 +822,91 @@ function nearestFreeRes(type,x,y,self){
 
 }
 
-function findJob(){
+// Punto de pesca: cuadro de tierra libre junto al agua, el más cercano a (from)
 
-  return S.buildings.find(b=>SLOTS[b.type]&&workers(b)<SLOTS[b.type]&&
+function shoreOf(t,from){
 
-    (b.type==='granja'||nearestFreeRes(RES_OF[b.type],b.x+1,b.y+1,null)));
+  let best=null,bd=1e9;
+
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+
+    const x=t.x+dx,y=t.y+dy;
+
+    if(x<0||y<0||x>=CFG.mapW||y>=CFG.mapH)continue;
+
+    if(S.grid[y][x].t==='water'||S.grid[y][x].t==='obst'||occupied(x,y))continue;
+
+    const d=Math.hypot(x+.5-from.x,y+.5-from.y);
+
+    if(d<bd){bd=d;best={x:x+.5,y:y+.5}}
+
+  }
+
+  return best||{x:t.x+.5,y:t.y+.5};
 
 }
 
-function canPlace(x,y){
+function canStaff(b){
+
+  return isDone(b)&&workers(b)<SLOTS[b.type]&&(b.type==='granja'||!!nearestFreeRes(RES_OF[b.type],b.x+1,b.y+1,null,zoneOf(b)));
+
+}
+
+function jobState(v){
+
+  const b=bOf(v.job);
+
+  if(!b)return 'idle';
+
+  return isDone(b)?'seek':'build';
+
+}
+
+// ¿Hay agua justo al lado del edificio (en los cuadros que lo tocan por un lado)?
+
+function nearWater(x,y){
+
+  for(let i=0;i<2;i++){
+
+    const ring=[[x+i,y-1],[x+i,y+2],[x-1,y+i],[x+2,y+i]];
+
+    for(const [cx,cy] of ring){
+
+      if(cx<0||cy<0||cx>=CFG.mapW||cy>=CFG.mapH)continue;
+
+      if(S.grid[cy][cx].t==='water')return true;
+
+    }
+
+  }
+
+  return false;
+
+}
+
+// Se puede construir en tierra libre; la cabaña de pesca además necesita agua al lado
+
+function canPlace(x,y,type){
 
   if(x<0||y<0||x+2>CFG.mapW||y+2>CFG.mapH)return false;
 
   for(let j=0;j<2;j++)for(let i=0;i<2;i++){
 
-    if(S.grid[y+j][x+i].t!=='grass'||occupied(x+i,y+j))return false;
+    if(!GROUND.includes(S.grid[y+j][x+i].t)||occupied(x+i,y+j))return false;
 
   }
+
+  if(type==='cabana'&&!nearWater(x,y))return false;
 
   return true;
 
 }
 
-/* ===== LÓGICA (update): sin dibujar nada aquí ===== */
+// Edificio de trabajo terminado para un recurso (o null)
+
+function workBuilding(kind){return S.buildings.find(o=>o.type===BUILD_OF[kind]&&isDone(o))||null}
+
+/* ===== LÓGICA (update) ===== */
 
 function moveTo(v,tx,ty,dt){
 
@@ -266,9 +918,123 @@ function moveTo(v,tx,ty,dt){
 
 }
 
+// Tarea de trabajo: recoge 1 unidad del recurso (t.kind), la lleva al Centro y vuelve a buscar EL MISMO recurso.
+
+// Solo cambia de recurso si el jugador da una orden nueva (v.nextKind, que se aplica al entregar).
+
+// Con el agua (pesca) el aldeano se queda en la orilla: v.dest es el punto donde para.
+
+function updateTask(v,dt){
+
+  const t=v.task, c=center(storehouse());
+
+  switch(t.phase){
+
+    case 'seek':{
+
+      if(t.wait>0){t.wait-=dt;break}
+
+      const r=nearestFreeRes(t.kind,v.x,v.y,v);
+
+      if(!r){
+
+        if(!anyRes(t.kind)){v.task=null;v.state='idle';v.target=null;v.dest=null;log(`Sin ${KIND_NAME[t.kind]} en el mapa: trabajo cancelado`);break}
+
+        t.wait=2;break;
+
+      }
+
+      v.target=r;
+
+      v.dest=t.kind==='water'?shoreOf(r,v):{x:r.x+.5,y:r.y+.5};
+
+      t.phase='go';v.state='go';break;
+
+    }
+
+    case 'go':
+
+      v.state='go';
+
+      if(moveTo(v,v.dest.x,v.dest.y,dt)){t.phase='gather';t.timer=0;v.state='gather'}
+
+      break;
+
+    case 'gather':{
+
+      v.state='gather';
+
+      t.timer+=dt;
+
+      if(t.timer<CFG.gatherTime)break;
+
+      const tile=S.grid[v.target.y][v.target.x];
+
+      if(tile.t!==t.kind||tile.n<=0){t.phase='seek';t.wait=0;v.state='seek';v.target=null;v.dest=null;break}
+
+      tile.n--;
+
+      if(tile.n<=0){
+
+        S.grid[v.target.y][v.target.x]={t:S.ground,n:0};
+
+        log(`Se agotó un yacimiento de ${KIND_NAME[t.kind]}`);
+
+      }
+
+      v.carry=1;v.ct=RES_NAME[t.kind];
+
+      v.target=null;v.dest=null;t.phase='store';v.state='store';
+
+      break;
+
+    }
+
+    case 'store':
+
+      v.state='store';
+
+      if(moveTo(v,c.x,c.y,dt)){
+
+        S.res[v.ct]+=v.carry;
+
+        log(`+${v.carry} ${v.ct} (aldeano #${v.id})`);
+
+        v.carry=0;v.target=null;v.dest=null;
+
+        // Sigue con el mismo recurso, salvo que haya una orden nueva pendiente
+
+        if(v.nextKind){
+
+          const k=v.nextKind;v.nextKind=null;
+
+          v.task={kind:k,phase:'seek',timer:0,wait:0};
+
+          v.state='seek';
+
+          log(`Aldeano #${v.id} cambia a ${KIND_NAME[k]}`);
+
+        } else {
+
+          t.phase='seek';t.wait=0;v.state='seek';
+
+        }
+
+      }
+
+      break;
+
+  }
+
+}
+
 function updateVillager(v,dt){
 
   if(v.job&&!bOf(v.job))v.job=null;
+
+  // 0) Tarea de trabajo: tiene prioridad sobre el resto
+
+  if(v.task){updateTask(v,dt);return}
 
   const c=center(storehouse());
 
@@ -290,7 +1056,7 @@ function updateVillager(v,dt){
 
       v.carry=0;
 
-      v.state=v.job?'seek':'idle';
+      v.state=v.job?jobState(v):'idle';
 
       v.target=null;
 
@@ -300,23 +1066,11 @@ function updateVillager(v,dt){
 
   }
 
-  // 2) Sin trabajo: busca uno cada 2 s, mientras tanto deambula cerca del centro
+  // 2) Sin trabajo: espera en el Centro
 
   if(!v.job){
 
     v.state='idle';
-
-    v.wait-=dt;
-
-    if(v.wait<=0){
-
-      v.wait=2;
-
-      const b=findJob();
-
-      if(b){v.job=b.id;v.state=b.type==='granja'?'go':'seek';v.target=null;v.wait=0;return}
-
-    }
 
     if(!v.target)v.target={x:c.x+Math.random()*4-2,y:c.y+Math.random()*4-2};
 
@@ -328,7 +1082,37 @@ function updateVillager(v,dt){
 
   const b=bOf(v.job);
 
-  // 3) Granja: produce comida sin caminar por el mapa
+  // 3) Construcción
+
+  if(v.state==='build'){
+
+    if(isDone(b)){v.state=jobState(v);return}
+
+    const d=center(b);
+
+    if(!moveTo(v,d.x,d.y,dt))return;
+
+    b.progress+=dt;
+
+    if(b.progress>=CFG.buildTime){
+
+      b.progress=CFG.buildTime;b.done=true;
+
+      log(`${NAME[b.type]} terminado`);
+
+      if(SLOTS[b.type]){v.state=jobState(v)}
+
+      else{v.job=null;v.state='idle'}
+
+      v.target=null;v.timer=0;
+
+    }
+
+    return;
+
+  }
+
+  // 4) Granja: produce comida con su velocidad mejorada (farmTimeOf)
 
   if(b.type==='granja'){
 
@@ -338,17 +1122,19 @@ function updateVillager(v,dt){
 
     v.timer+=dt;
 
-    if(v.timer>=CFG.farmTime){v.timer=0;S.res.comida+=1}
+    if(v.timer>=farmTimeOf(b)){v.timer=0;S.res.comida+=1}
 
     return;
 
   }
 
-  // 4) Recursos: buscar tile libre cerca del edificio -> ir -> recolectar (1 unidad/min)
+  // 5) Recursos dentro de la zona del edificio: buscar -> ir -> recolectar -> entregar (3 unidades)
 
-  //    -> cuando lleva carryMax, entregar en el edificio
+  // La cabaña de pesca usa el mismo ciclo: el aldeano va a la orilla y pesca desde allí
 
   const rt=RES_OF[b.type];
+
+  const zone=zoneOf(b);
 
   switch(v.state){
 
@@ -358,25 +1144,27 @@ function updateVillager(v,dt){
 
       if(v.carry>=CFG.carryMax){v.state='store';break}
 
-      const t=nearestFreeRes(rt,b.x+1,b.y+1,v);
+      const t=nearestFreeRes(rt,b.x+1,b.y+1,v,zone);
 
       if(!t){
 
-        if(!anyRes(rt)){v.job=null;v.state='idle';v.wait=5;log(`Sin ${RES_NAME[rt]} en el mapa: el aldeano queda libre`);break}
-
-        // Hay recursos pero todos ocupados: espera su turno
+        if(countRes(rt,zone)===0){v.job=null;v.state='idle';log(`Sin ${KIND_NAME[rt]} en la zona de ${NAME[b.type]}: el aldeano queda libre`);break}
 
         v.wait=2;break;
 
       }
 
-      v.target=t;v.state='go';break;
+      v.target=t;
+
+      v.dest=rt==='water'?shoreOf(t,v):{x:t.x+.5,y:t.y+.5};
+
+      v.state='go';break;
 
     }
 
     case 'go':
 
-      if(moveTo(v,v.target.x+.5,v.target.y+.5,dt)){v.state='gather';v.timer=0}
+      if(moveTo(v,v.dest.x,v.dest.y,dt)){v.state='gather';v.timer=0}
 
       break;
 
@@ -384,17 +1172,25 @@ function updateVillager(v,dt){
 
       v.timer+=dt;
 
-      if(v.timer<CFG.gatherTime)break;
+      if(v.timer<gatherTimeOf(b))break;
 
       v.timer=0;
 
       const tile=S.grid[v.target.y][v.target.x];
 
-      if(tile.t!==rt){v.state='seek';v.target=null;break}
-
-      // Recurso infinito: el tile no se modifica, solo se extrae una unidad
+      if(tile.t!==rt||tile.n<=0){v.state='seek';v.target=null;break}
 
       v.carry++;v.ct=RES_NAME[rt];
+
+      tile.n--;
+
+      if(tile.n<=0){
+
+        S.grid[v.target.y][v.target.x]={t:S.ground,n:0};
+
+        log(`Se agotó un yacimiento de ${KIND_NAME[rt]}`);
+
+      }
 
       if(v.carry>=CFG.carryMax){v.state='store';v.target=null}
 
@@ -414,9 +1210,7 @@ function update(dt){
 
   const pop=S.villagers.length;
 
-  // Consumo de comida y hambruna
-
-  S.res.comida=Math.max(0,S.res.comida-CFG.eatRate*pop*dt);
+  S.res.comida=Math.max(0,S.res.comida-(pop*dt)/CFG.foodEverySec);
 
   if(S.res.comida<=0&&pop>0){
 
@@ -426,21 +1220,191 @@ function update(dt){
 
   } else S.starve=0;
 
-  // Nacimientos según casas
+  for(const b of S.buildings){
 
-  if(pop<cap()){
+    if(isDone(b)||workers(b)>0)continue;
 
-    S.spawnT+=dt;
+    const f=S.villagers.find(v=>isFree(v));
 
-    if(S.spawnT>=CFG.spawnEvery){S.spawnT=0;const c=center(storehouse());S.villagers.push(newVillager(c.x,c.y));log('Nace un aldeano')}
+    if(f){f.job=b.id;f.target=null;f.timer=0;f.state=f.carry>0?'store':'build';log(`Un aldeano retoma la obra de ${NAME[b.type]}`)}
 
-  } else S.spawnT=0;
+  }
 
   for(const v of S.villagers)updateVillager(v,dt);
 
 }
 
-/* ===== RENDER (draw): solo lee el estado ===== */
+function buyVillager(){
+
+  if(S.villagers.length>=cap()){log('Sin espacio: construye una casa');return}
+
+  if(!can(CFG.villagerCost)){log(`Necesitas ${villagerCostTxt()}`);return}
+
+  pay(CFG.villagerCost);
+
+  const c=center(storehouse());
+
+  S.villagers.push(newVillager(c.x,c.y));
+
+  log('Aldeano comprado en el Centro');
+
+  refreshBar();
+
+}
+
+// Avanza a la Edad de Piedra: cuesta recursos y desbloquea los edificios de piedra
+
+function ageUp(){
+
+  if(S.age==='piedra')return;
+
+  if(!can(AGE_UP.cost)){log(`Edad de Piedra necesita ${priceTxt(AGE_UP.cost)}`);return}
+
+  pay(AGE_UP.cost);
+
+  S.age='piedra';
+
+  log('¡Edad de Piedra! Desbloqueados: mercado, herrero, establo, cuartel y torre');
+
+  buildBar();
+
+}
+
+function releaseVillager(b){
+
+  const v=S.villagers.find(o=>o.job===b.id);
+
+  if(!v){log('Ese edificio no tiene aldeanos');return}
+
+  v.job=null;v.target=null;v.state='idle';v.wait=0;v.timer=0;
+
+  log(`Aldeano liberado de ${NAME[b.type]}`);
+
+  refreshBar();
+
+}
+
+// Suelta a un aldeano concreto (el seleccionado) de su trabajo o de su tarea puntual
+
+function releaseOne(v){
+
+  if(!v.job&&!v.task){log('Ese aldeano no tiene trabajo');return}
+
+  const b=v.job?bOf(v.job):null;
+
+  v.job=null;v.task=null;v.nextKind=null;v.target=null;v.dest=null;v.state='idle';v.wait=0;v.timer=0;
+
+  log(`Aldeano #${v.id} liberado de ${b?NAME[b.type]:'su trabajo'}`);
+
+  refreshBar();
+
+}
+
+function callVillager(b){
+
+  if(!canStaff(b)){
+
+    log(!isDone(b)?`${NAME[b.type]} aún está en obra`:workers(b)>=SLOTS[b.type]?`${NAME[b.type]} está completo`:`No hay ${KIND_NAME[RES_OF[b.type]]} libre en su zona`);
+
+    return;
+
+  }
+
+  const free=S.villagers.filter(v=>isFree(v));
+
+  if(!free.length){log('No hay aldeanos libres');return}
+
+  const c=center(b);
+
+  free.sort((p,q)=>Math.hypot(p.x-c.x,p.y-c.y)-Math.hypot(q.x-c.x,q.y-c.y));
+
+  const v=free[0];
+
+  v.job=b.id;v.target=null;v.timer=0;v.wait=0;
+
+  v.state=v.carry>0?'store':'seek';
+
+  log(`Aldeano asignado a ${NAME[b.type]}`);
+
+  refreshBar();
+
+}
+
+// Trabajar (panel del aldeano): si hay edificio terminado para ese recurso, trabaja allí de forma normal;
+
+// si no, trabaja en ese recurso (o pesca en el lago) y lo lleva al Centro, una unidad por viaje, hasta nueva orden.
+
+// Si el aldeano lleva carga, la entrega antes de cambiar de recurso.
+
+function assignTask(v,kind){
+
+  if(v.carry>0&&!v.task){log(`Lleva ${v.ct}: espera a que lo deje en el Centro`);return}
+
+  if(v.carry>0&&v.task){
+
+    v.nextKind=kind;
+
+    log(`Aldeano #${v.id} entregará lo que lleva y luego irá a por ${KIND_NAME[kind]}`);
+
+    refreshBar();
+
+    return;
+
+  }
+
+  if(!anyRes(kind)){log(`No queda ${KIND_NAME[kind]} en el mapa`);return}
+
+  const b=workBuilding(kind);
+
+  if(b){
+
+    if(!canStaff(b)){log(`${NAME[b.type]} está completo o sin ${KIND_NAME[kind]} libre en su zona`);return}
+
+    v.task=null;v.nextKind=null;v.job=b.id;v.target=null;v.dest=null;v.timer=0;v.wait=0;v.state='seek';
+
+    log(`Aldeano #${v.id} trabaja normal en ${NAME[b.type]}`);
+
+    refreshBar();
+
+    return;
+
+  }
+
+  v.job=null;v.target=null;v.dest=null;v.timer=0;v.wait=0;v.state='seek';v.nextKind=null;
+
+  v.task={kind,phase:'seek',timer:0,wait:0};
+
+  log(kind==='water'?`Aldeano #${v.id} pesca en el lago hasta nueva orden`:`Aldeano #${v.id} trabaja en ${KIND_NAME[kind]} hasta nueva orden`);
+
+  refreshBar();
+
+}
+
+// Compra la mejora de un edificio de recolección: cuesta recursos y suma +10% de velocidad
+
+function upgradeBuilding(b){
+
+  const u=UPG[b.type];
+
+  if(!u){log(`${NAME[b.type]} no tiene mejoras`);return}
+
+  const lvl=b.lvl||0;
+
+  if(lvl>=maxOf(b)){log(`${u.name}: nivel máximo`);return}
+
+  if(!can(u.cost)){log(`Necesitas ${priceTxt(u.cost)}`);return}
+
+  pay(u.cost);
+
+  b.lvl=lvl+1;
+
+  log(`${u.name} mejorada: ${NAME[b.type]} ${pctTxt(b)} de velocidad`);
+
+  buildBar();
+
+}
+
+/* ===== RENDER (draw) ===== */
 
 const cv=document.getElementById('c'), ctx=cv.getContext('2d');
 
@@ -454,9 +1418,57 @@ addEventListener('resize',resize);resize();
 
 cam.x=Math.max(0,CFG.mapW*T/2-cv.width/2);cam.y=Math.max(0,CFG.mapH*T/2-cv.height/2);
 
-function drawTile(t,x,y,px,py){
+function drawGround(base,x,y,px,py,decor){
 
   const r=hsh(x,y);
+
+  if(base==='rock'){
+
+    ctx.fillStyle=r<.5?'#7d776b':'#8a8478';ctx.fillRect(px,py,T,T);
+
+    ctx.fillStyle='#645e54';
+
+    for(let i=0;i<3;i++)ctx.fillRect(px+hsh(x+i*5,y+1)*(T-5),py+hsh(x,y+i*4+2)*(T-5),5,3);
+
+    if(decor&&hsh(x+5,y+9)>0.7){
+
+      ctx.fillStyle='#5a554c';ctx.beginPath();ctx.moveTo(px+1,py+T-2);ctx.lineTo(px+T/2,py+3);ctx.lineTo(px+T-1,py+T-2);ctx.fill();
+
+      ctx.fillStyle='#e8e8e8';ctx.beginPath();ctx.moveTo(px+T/2-4,py+9);ctx.lineTo(px+T/2,py+3);ctx.lineTo(px+T/2+4,py+9);ctx.fill();
+
+    }
+
+    return;
+
+  }
+
+  if(base==='sand'){
+
+    ctx.fillStyle=r<.5?'#dcc47f':'#e3cc8c';ctx.fillRect(px,py,T,T);
+
+    ctx.fillStyle='#c4a862';
+
+    for(let i=0;i<3;i++)ctx.fillRect(px+hsh(x+i*7,y+2)*(T-3),py+hsh(x+1,y+i*3+5)*(T-3),2,2);
+
+    if(decor&&hsh(x+2,y+7)>0.9){
+
+      ctx.fillStyle='#4f8a3a';ctx.fillRect(px+14,py+8,4,16);ctx.fillRect(px+10,py+14,4,3);ctx.fillRect(px+18,py+11,4,3);
+
+    }
+
+    return;
+
+  }
+
+  ctx.fillStyle=r<.5?'#5f9e3c':'#69a947';ctx.fillRect(px,py,T,T);
+
+  ctx.fillStyle='#4f8a31';
+
+  for(let i=0;i<3;i++)ctx.fillRect(px+hsh(x+i*7,y)*(T-4),py+hsh(x,y+i*3)*(T-4),4,4);
+
+}
+
+function drawTile(t,x,y,px,py){
 
   if(t.t==='water'){
 
@@ -470,11 +1482,49 @@ function drawTile(t,x,y,px,py){
 
   }
 
-  ctx.fillStyle=r<.5?'#5f9e3c':'#69a947';ctx.fillRect(px,py,T,T);
+  if(t.t==='obst'){
 
-  ctx.fillStyle='#4f8a31';
+    if(t.k==='montana'){
 
-  for(let i=0;i<3;i++)ctx.fillRect(px+hsh(x+i*7,y)*(T-4),py+hsh(x,y+i*3)*(T-4),4,4);
+      // Montaña: pico de roca con nieve
+
+      drawGround('rock',x,y,px,py,false);
+
+      ctx.fillStyle='#5b5349';ctx.beginPath();ctx.moveTo(px+1,py+T-2);ctx.lineTo(px+T/2,py+4);ctx.lineTo(px+T-1,py+T-2);ctx.fill();
+
+      ctx.fillStyle='#e8e8e8';ctx.beginPath();ctx.moveTo(px+T/2-5,py+10);ctx.lineTo(px+T/2,py+4);ctx.lineTo(px+T/2+5,py+10);ctx.fill();
+
+    } else if(t.k==='quebrada'){
+
+      // Quebrada: grieta oscura en la tierra
+
+      ctx.fillStyle='#8a6a4a';ctx.fillRect(px,py,T,T);
+
+      ctx.fillStyle='#3b2a1c';ctx.fillRect(px+4,py+Math.floor(hsh(x,y)*8)+6,T-8,T/2);
+
+      ctx.fillStyle='#5a4330';ctx.fillRect(px+6,py+14,T-12,4);
+
+    } else {
+
+      // Ruina: muro antiguo de piedra partida
+
+      drawGround('rock',x,y,px,py,false);
+
+      ctx.fillStyle='#a39a88';ctx.fillRect(px+3,py+12,T-6,T-15);
+
+      ctx.fillStyle='#7d7463';ctx.fillRect(px+3,py+12,T-6,3);
+
+      ctx.fillStyle='#4a4439';ctx.fillRect(px+8,py+18,4,2);ctx.fillRect(px+18,py+24,3,2);
+
+    }
+
+    return;
+
+  }
+
+  const isDeposit=DEPOSIT.includes(t.t);
+
+  drawGround(isDeposit?S.ground:t.t,x,y,px,py,!isDeposit);
 
   if(t.t==='tree'){
 
@@ -506,7 +1556,19 @@ function drawTile(t,x,y,px,py){
 
 }
 
-// Anillo de progreso alrededor del aldeano (p entre 0 y 1)
+// Zona de trabajo en rojo: relleno translúcido y borde rojo sólido (más visible sobre el mapa)
+
+function drawZone(z,alpha,border){
+
+  const px=z.x0*T,py=z.y0*T,w=(z.x1-z.x0+1)*T,h=(z.y1-z.y0+1)*T;
+
+  ctx.fillStyle=`rgba(220,38,38,${alpha})`;ctx.fillRect(px,py,w,h);
+
+  ctx.strokeStyle=`rgba(255,30,30,${border})`;ctx.lineWidth=3;
+
+  ctx.setLineDash([]);ctx.strokeRect(px+1.5,py+1.5,w-3,h-3);
+
+}
 
 function drawRing(x,y,p){
 
@@ -524,6 +1586,22 @@ function drawRing(x,y,p){
 
 }
 
+// Barra de vida pequeña: 10 segmentos rojos, uno por punto de vida
+
+function drawHpBar(v,px,py){
+
+  const max=CFG.villagerHp;
+
+  for(let i=0;i<max;i++){
+
+    ctx.fillStyle=i<v.hp?'#e02020':'#3a0c0c';
+
+    ctx.fillRect(Math.round(px-6+i*1.2),py-17,1,2);
+
+  }
+
+}
+
 function draw(){
 
   ctx.setTransform(1,0,0,1,0,0);
@@ -538,7 +1616,27 @@ function draw(){
 
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)drawTile(S.grid[y][x],x,y,x*T,y*T);
 
-  // Marca los recursos que ya tienen un aldeano trabajando
+  // Zonas de trabajo de aserradero, cantera, mina y cabaña de pesca
+
+  for(const b of S.buildings){
+
+    if(!RES_OF[b.type])continue;
+
+    const sel=b.id===selected;
+
+    drawZone(zoneOf(b),sel?0.35:0.22,sel?1:0.9);
+
+  }
+
+  // Vista previa de la zona al colocar uno de estos edificios
+
+  if(mode&&RES_OF[mode]){
+
+    const t=tileAt(mouse.x,mouse.y);
+
+    drawZone(zoneOf({x:t.x,y:t.y,w:2,h:2}),0.3,1);
+
+  }
 
   for(const v of S.villagers){
 
@@ -554,7 +1652,9 @@ function draw(){
 
   for(const b of S.buildings){
 
-    const px=b.x*T,py=b.y*T,w=b.w*T,h=b.h*T;
+    const px=b.x*T,py=b.y*T,w=b.w*T,h=b.h*T,done=isDone(b);
+
+    ctx.globalAlpha=done?1:.55;
 
     ctx.fillStyle=WALL[b.type];ctx.fillRect(px+2,py+2,w-4,h-4);
 
@@ -562,11 +1662,17 @@ function draw(){
 
     ctx.strokeStyle='#2b1d0e';ctx.lineWidth=2;ctx.strokeRect(px+2,py+2,w-4,h-4);
 
+    ctx.globalAlpha=1;
+
+    if(b.id===selected){ctx.strokeStyle='#ffd87a';ctx.lineWidth=3;ctx.strokeRect(px+1,py+1,w-2,h-2)}
+
     ctx.fillStyle='#fff';ctx.font='11px monospace';ctx.textAlign='center';
 
     ctx.fillText(NAME[b.type],px+w/2,py+h/2+4);
 
-    if(SLOTS[b.type])ctx.fillText(workers(b)+'/'+SLOTS[b.type],px+w/2,py+h/2+18);
+    if(!done)ctx.fillText(`obra ${Math.floor(100*b.progress/CFG.buildTime)}%`,px+w/2,py+h/2+18);
+
+    else if(SLOTS[b.type])ctx.fillText(workers(b)+'/'+SLOTS[b.type]+(b.lvl?` +${b.lvl*10}%`:''),px+w/2,py+h/2+18);
 
     ctx.textAlign='left';
 
@@ -576,7 +1682,7 @@ function draw(){
 
     const t=tileAt(mouse.x,mouse.y);
 
-    ctx.globalAlpha=.5;ctx.fillStyle=canPlace(t.x,t.y)?'#3fbf3f':'#d33';
+    ctx.globalAlpha=.5;ctx.fillStyle=canPlace(t.x,t.y,mode)?'#3fbf3f':'#d33';
 
     ctx.fillRect(t.x*T+2,t.y*T+2,2*T-4,2*T-4);ctx.globalAlpha=1;
 
@@ -602,17 +1708,21 @@ function draw(){
 
     }
 
-    // Barra redonda de avance: recolectando (madera/piedra/metal) o produciendo (granja)
-
     const jb=v.job?bOf(v.job):null;
 
-    if(v.state==='gather')drawRing(px+4,py+1,v.timer/CFG.gatherTime);
+    if(v.state==='build'&&jb)drawRing(px+4,py+1,jb.progress/CFG.buildTime);
 
-    else if(v.state==='work'&&jb&&jb.type==='granja')drawRing(px+4,py+1,v.timer/CFG.farmTime);
+    else if(v.state==='gather'&&jb)drawRing(px+4,py+1,v.timer/gatherTimeOf(jb));
+
+    else if(v.state==='work'&&jb&&jb.type==='granja')drawRing(px+4,py+1,v.timer/farmTimeOf(jb));
+
+    else if(v.task&&v.task.phase==='gather')drawRing(px+4,py+1,v.task.timer/CFG.gatherTime);
+
+    drawHpBar(v,px,py);
+
+    if(v.id===selVill){ctx.strokeStyle='#ffd87a';ctx.lineWidth=2;ctx.strokeRect(px-7,py-13,14,23)}
 
   }
-
-  // Ciclo día/noche suave
 
   ctx.setTransform(1,0,0,1,0,0);
 
@@ -626,25 +1736,75 @@ function draw(){
 
 /* ===== INTERFAZ Y ENTRADA ===== */
 
-const hudEl=document.getElementById('hud'), panelEl=document.getElementById('panel'), msgEl=document.getElementById('msg');
+const hudEl=document.getElementById('hud'), partidaEl=document.getElementById('partida'),
 
-let mouse={x:0,y:0}, mode=null, paused=false, speed=1;
+      msgEl=document.getElementById('msg'), buildEl=document.getElementById('build');
+
+let mouse={x:0,y:0}, mode=null, paused=false, speed=1, tab='produccion';
+
+let menuOpen=false, pausedBefore=false;
+
+let selected=null;   // id del edificio seleccionado
+
+let selVill=null;    // id del aldeano seleccionado
+
+let villWorkOpen=false; // si el panel del aldeano muestra las opciones de Trabajar
 
 const keys={};
 
 function tileAt(sx,sy){return {x:Math.floor((sx+cam.x)/T),y:Math.floor((sy+cam.y)/T)}}
 
+// Aldeano seleccionado (o null si ya no existe)
+
+function selVillager(){
+
+  const v=S.villagers.find(o=>o.id===selVill);
+
+  if(!v)selVill=null;
+
+  return v||null;
+
+}
+
 function place(type,x,y){
+
+  if(!unlocked(type)){log(`${NAME[type]} requiere Edad de ${AGES[AGE_REQ[type]].name}`);mode=null;refreshBar();return}
 
   if(!can(COST[type])){log('Recursos insuficientes');return}
 
+  const free=S.villagers.filter(v=>isFree(v));
+
+  if(!free.length){log('No hay aldeano libre para construir');return}
+
+  if(RES_OF[type]&&countRes(RES_OF[type],zoneOf({x,y,w:2,h:2}))===0){
+
+    log(`No hay ${KIND_NAME[RES_OF[type]]} en los ${CFG.zoneRad} cuadros alrededor: elige otro sitio`);
+
+    mode=null;refreshBar();return;
+
+  }
+
   pay(COST[type]);
 
-  S.buildings.push({id:S.nextId++,type,x,y,w:2,h:2});
+  const b={id:S.nextId++,type,x,y,w:2,h:2,done:false,progress:0,paid:{...COST[type]}};
 
-  log(NAME[type]+' construido');
+  S.buildings.push(b);
+
+  const c={x:x+1,y:y+1};
+
+  free.sort((p,q)=>(p.carry>0)-(q.carry>0)||Math.hypot(p.x-c.x,p.y-c.y)-Math.hypot(q.x-c.x,q.y-c.y));
+
+  const v=free[0];
+
+  v.job=b.id;v.target=null;v.timer=0;v.wait=0;
+
+  v.state=v.carry>0?'store':'build';
+
+  log(`${NAME[type]} en obra: un aldeano construye`);
 
   mode=null;
+
+  refreshBar();
 
 }
 
@@ -652,13 +1812,47 @@ cv.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});
 
 cv.addEventListener('mousedown',e=>{
 
+  if(menuOpen)setMenu(false);
+
   if(e.button===2){mode=null;return}
 
-  if(e.button!==0||!mode)return;
+  if(e.button!==0)return;
 
   const t=tileAt(e.clientX,e.clientY);
 
-  if(canPlace(t.x,t.y))place(mode,t.x,t.y);
+  if(!mode){
+
+    // Primero: ¿se pulsó un aldeano? (centro del sprite a unos 2 px sobre sus pies)
+
+    const wx=e.clientX+cam.x, wy=e.clientY+cam.y;
+
+    const hv=S.villagers.find(v=>Math.hypot(v.x*T-wx,v.y*T-2-wy)<=12);
+
+    if(hv){
+
+      selVill=hv.id;selected=null;villWorkOpen=false;buildBar();
+
+      return;
+
+    }
+
+    const hit=S.buildings.find(b=>t.x>=b.x&&t.x<b.x+b.w&&t.y>=b.y&&t.y<b.y+b.h);
+
+    let newSel=null;
+
+    if(hit&&(hit.type==='centro'||SLOTS[hit.type]||!isDone(hit)))newSel=hit.id;
+
+    else if(hit)log(`${NAME[hit.type]} no tiene puestos de trabajo`);
+
+    if(newSel!==selected||selVill!=null){selected=newSel;selVill=null;villWorkOpen=false;buildBar()}
+
+    return;
+
+  }
+
+  if(canPlace(t.x,t.y,mode))place(mode,t.x,t.y);
+
+  else if(mode==='cabana'&&canPlace(t.x,t.y))log('La cabaña de pesca debe estar junto al agua');
 
   else log('No se puede construir ahí');
 
@@ -670,9 +1864,17 @@ addEventListener('keydown',e=>{
 
   const k=e.key.toLowerCase();keys[k]=true;
 
-  if(k==='escape')mode=null;
+  if(k==='escape'){
 
-  if(k===' '){paused=!paused;e.preventDefault()}
+    if(menuOpen)setMenu(false);
+
+    else if(mode)mode=null;
+
+    else if(selected!=null||selVill!=null){selected=null;selVill=null;villWorkOpen=false;buildBar()}
+
+  }
+
+  if(k===' '){if(!menuOpen)paused=!paused;e.preventDefault()}
 
   if(k==='1'){speed=1}if(k==='2'){speed=2}if(k==='3'){speed=3}
 
@@ -680,47 +1882,409 @@ addEventListener('keydown',e=>{
 
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 
-function buildPanel(){
+function setMenu(open){
 
-  let html='<h4>Construir</h4>';
+  if(open===menuOpen)return;
 
-  for(const t of Object.keys(COST)){
+  menuOpen=open;
 
-    const c=Object.entries(COST[t]).map(([k,v])=>`${v} ${k}`).join(', ');
+  if(open){pausedBefore=paused;paused=true}
 
-    html+=`<button data-t="${t}">${NAME[t]} <small>(${c})</small></button>`;
+  else paused=pausedBefore;
 
-  }
+  const m=document.getElementById('partidaMenu'), b=partidaEl.querySelector('button.main');
 
-  html+=`<button data-act="cancel">Cancelar (Esc)</button>
+  if(m)m.classList.toggle('open',open);
 
-    <h4>Partida</h4>
-
-    <button data-act="pause">Pausa (Espacio)</button>
-
-    <button data-act="reset">Nueva partida</button>
-
-    <small>Cámara: WASD o flechas. Velocidad: 1, 2, 3. Clic derecho cancela.<br>Recolección: 1 unidad/min por aldeano. Recursos infinitos.<br>Cada recurso admite 1 aldeano. Entrega cada ${CFG.carryMax} unidades en su edificio.<br>Versión ${CFG.version}</small>`;
-
-  panelEl.innerHTML=html;
-
-  panelEl.addEventListener('click',e=>{
-
-    const b=e.target.closest('button');if(!b)return;
-
-    if(b.dataset.t){mode=mode===b.dataset.t?null:b.dataset.t}
-
-    else if(b.dataset.act==='cancel')mode=null;
-
-    else if(b.dataset.act==='pause')paused=!paused;
-
-    else if(b.dataset.act==='reset'&&confirm('¿Empezar una partida nueva?')){localStorage.removeItem(CFG.saveKey);S=newState()}
-
-  });
+  if(b)b.classList.toggle('on',open);
 
 }
 
-buildPanel();
+function buildPartida(){
+
+  partidaEl.innerHTML=`
+
+    <button class="main" data-act="toggle">Partida ▴</button>
+
+    <div id="partidaMenu">
+
+      <button data-act="cancel">Cancelar construcción (Esc)</button>
+
+      <button data-act="reset">Nueva partida</button>
+
+      <button data-act="close">Cerrar menú y seguir</button>
+
+    </div>`;
+
+}
+
+partidaEl.addEventListener('click',e=>{
+
+  const b=e.target.closest('button');if(!b)return;
+
+  const act=b.dataset.act;
+
+  if(act==='toggle')setMenu(!menuOpen);
+
+  else if(act==='close')setMenu(false);
+
+  else if(act==='cancel'){mode=null;refreshBar()}
+
+  else if(act==='reset'&&confirm('¿Empezar una partida nueva?')){
+
+    localStorage.removeItem(CFG.saveKey);S=newState();mode=null;selected=null;selVill=null;villWorkOpen=false;
+
+    menuOpen=false;paused=false;
+
+    const m=document.getElementById('partidaMenu'), mb=partidaEl.querySelector('button.main');
+
+    if(m)m.classList.remove('open');if(mb)mb.classList.remove('on');
+
+    buildBar();
+
+  }
+
+});
+
+function cancelBuild(b){
+
+  if(isDone(b))return;
+
+  const paid=b.paid||COST[b.type];
+
+  for(const [k,v] of Object.entries(paid))S.res[k]+=Math.floor(v/2);
+
+  for(const v of S.villagers)if(v.job===b.id){v.job=null;v.target=null;v.state='idle';v.timer=0;v.wait=0}
+
+  S.buildings=S.buildings.filter(o=>o.id!==b.id);
+
+  selected=null;
+
+  log(`Obra de ${NAME[b.type]} cancelada: devuelve ${Object.entries(paid).map(([k,v])=>`${Math.floor(v/2)} ${k}`).join(', ')}`);
+
+  buildBar();
+
+}
+
+// Botón de mejora: cada edificio de recolección muestra su herramienta en píxeles
+
+function upgradeBtnHtml(b){
+
+  const u=UPG[b.type];
+
+  return `<button class="bt" data-upgrade="1">${ICON_HTML[b.type]||''}<span class="ulab"></span>`+
+
+    `<span class="tip">Costo: ${priceTxt(u.cost)}. Suma +${Math.round(UPG.step*100)}% de velocidad de recolección</span></button>`;
+
+}
+
+// Texto y ayuda del botón de recurso en Trabajar (cambia si ya hay edificio para ese recurso)
+
+function vtaskLabel(kind){
+
+  const b=workBuilding(kind);
+
+  if(kind==='water')return b
+
+    ?{t:`${KIND_BTN.water} · en ${NAME[b.type]}`,tip:`Pesca normal en ${NAME[b.type]} hasta nueva orden`}
+
+    :{t:KIND_BTN.water,tip:'Pesca en el lago hasta nueva orden. Cada pez se lleva al Centro como comida'};
+
+  return b
+
+    ?{t:`${KIND_BTN[kind]} · en ${NAME[b.type]}`,tip:`Trabaja normal en ${NAME[b.type]} hasta nueva orden`}
+
+    :{t:KIND_BTN[kind],tip:`Trabaja en ${KIND_NAME[kind]} y lleva cada unidad al Centro hasta nueva orden`};
+
+}
+
+function buildBar(){
+
+  // Panel de un aldeano seleccionado
+
+  if(selVillager()){
+
+    const opts=villWorkOpen
+
+      ? `<div class="row">${['tree','stone','metal','water'].map(k=>{const L=vtaskLabel(k);
+
+          return `<button class="bt" data-vtask="${k}">${L.t}<span class="tip">${L.tip}</span></button>`}).join('')}`+
+
+        `<button class="bt" data-vworkcancel="1">Volver</button></div>`
+
+      : '';
+
+    buildEl.innerHTML=`<div class="row"><span class="title" id="vTitle"></span></div>`+
+
+      `<div class="row"><button class="bt" data-vrelease="1">− Soltar del trabajo<span class="tip">Queda libre y entrega lo que lleve al Centro</span></button>`+
+
+      `<button class="bt" data-vwork="1">⚒ Trabajar<span class="tip">Elige un recurso o pescar: el aldeano trabaja en él hasta nueva orden</span></button>`+
+
+      `<button class="bt" data-back="1">Cerrar</button></div>`+opts;
+
+    refreshBar();
+
+    return;
+
+  }
+
+  const sb=selected!=null?bOf(selected):null;
+
+  if(sb&&sb.type==='centro'){
+
+    buildEl.innerHTML=`<div class="row"><span class="title">Centro</span></div>`+
+
+      `<div class="row"><button class="bt" data-buy="1">+ Aldeano<span class="tip">Compra en el Centro: ${villagerCostTxt()}</span></button>`+
+
+      `<button class="bt" data-age="1"><span class="alab"></span><span class="tip">Costo: ${priceTxt(AGE_UP.cost)}. Desbloquea mercado, herrero, establo, cuartel y torre</span></button>`+
+
+      `<button class="bt" data-back="1">Volver a construcción</button></div>`;
+
+  } else if(sb&&!isDone(sb)){
+
+    buildEl.innerHTML=`<div class="row"><span class="title"></span></div>`+
+
+      `<div class="row"><button class="bt" data-cancelbuild="1">✕ Cancelar construcción<span class="tip">Devuelve la mitad de lo pagado</span></button>`+
+
+      `<button class="bt" data-back="1">Volver a construcción</button></div>`;
+
+  } else if(sb){
+
+    const up=UPG[sb.type]?upgradeBtnHtml(sb):'';
+
+    buildEl.innerHTML=`<div class="row"><span class="title"></span></div>`+
+
+      `<div class="row"><button class="bt" data-release="1">− Soltar aldeano<span class="tip">Libera a un aldeano: queda libre y entrega lo que lleve al Centro</span></button>`+
+
+      `<button class="bt" data-call="1">+ Llamar aldeano libre<span class="tip">Asigna al aldeano libre más cercano a este edificio</span></button>`+
+
+      up+
+
+      `<button class="bt" data-back="1">Volver a construcción</button></div>`;
+
+  } else {
+
+    const tabs=Object.entries(MENU).map(([k,m])=>
+
+      `<button data-tab="${k}" class="${tab===k?'on':''}">${m.label}</button>`).join('');
+
+    const all=MENU[tab].items;
+
+    const items=all.filter(unlocked);
+
+    const lockedN=all.length-items.length;
+
+    const btns=items.length
+
+      ? items.map(t=>`<button class="bt" data-t="${t}">${NAME[t]}<span class="tip">Costo: ${costTxt(t)}</span></button>`).join('')
+
+      : `<span class="empty">${lockedN?`Disponible en Edad de ${AGES.piedra.name}`:`Edificios ${MENU[tab].label.toLowerCase()}: por definir.`}</span>`;
+
+    const note=lockedN&&items.length?`<span class="empty">Más en Edad de ${AGES.piedra.name}: ${lockedN}</span>`:'';
+
+    buildEl.innerHTML=`<div class="tabs">${tabs}</div><div class="row">${btns}${note}</div>`;
+
+  }
+
+  refreshBar();
+
+}
+
+// Solo cambia clases y textos: no reconstruye los botones, así el tooltip no parpadea
+
+function refreshBar(){
+
+  const sv=selVillager();
+
+  if(sv){
+
+    const t=buildEl.querySelector('#vTitle');
+
+    if(t){
+
+      const b=sv.job?bOf(sv.job):null;
+
+      let trabajo=b?`trabaja en ${NAME[b.type]}${isDone(b)?'':' (obra)'}`:'libre';
+
+      if(sv.task){
+
+        trabajo=`${sv.task.kind==='water'?'pesca':'trabaja en '+KIND_NAME[sv.task.kind]} (${PHASE_TXT[sv.task.phase]||''})`;
+
+        if(sv.nextKind)trabajo+=` · luego ${KIND_NAME[sv.nextKind]}`;
+
+      }
+
+      const lleva=sv.carry>0?` · lleva ${sv.carry} ${sv.ct}`:'';
+
+      t.textContent=`Aldeano #${sv.id} · HP ${sv.hp}/${CFG.villagerHp} · ${trabajo}${lleva}`;
+
+    }
+
+    const rb=buildEl.querySelector('button[data-vrelease]');
+
+    if(rb)rb.classList.toggle('off',!sv.job&&!sv.task);
+
+    buildEl.querySelectorAll('button[data-vtask]').forEach(btn=>{
+
+      const L=vtaskLabel(btn.dataset.vtask);
+
+      btn.firstChild.textContent=L.t;
+
+      btn.querySelector('.tip').textContent=L.tip;
+
+    });
+
+    return;
+
+  }
+
+  buildEl.querySelectorAll('button[data-t]').forEach(btn=>{
+
+    btn.classList.toggle('off',!can(COST[btn.dataset.t]));
+
+    btn.classList.toggle('sel',mode===btn.dataset.t);
+
+  });
+
+  const buy=buildEl.querySelector('button[data-buy]');
+
+  if(buy){
+
+    const full=S.villagers.length>=cap();
+
+    buy.classList.toggle('off',full||!can(CFG.villagerCost));
+
+    buy.firstChild.textContent=`+ Aldeano (${S.villagers.length}/${cap()})`;
+
+  }
+
+  const age=buildEl.querySelector('button[data-age]');
+
+  if(age){
+
+    const done=S.age==='piedra';
+
+    age.querySelector('.alab').textContent=done?`Edad de ${AGES.piedra.name} ✓`:`Edad de ${AGES.piedra.name}`;
+
+    age.classList.toggle('off',done||!can(AGE_UP.cost));
+
+  }
+
+  const rel=buildEl.querySelector('button[data-release]'), call=buildEl.querySelector('button[data-call]');
+
+  const upg=buildEl.querySelector('button[data-upgrade]');
+
+  const title=buildEl.querySelector('.title');
+
+  const sb=selected!=null?bOf(selected):null;
+
+  if(sb&&sb.type!=='centro'&&title){
+
+    if(!isDone(sb)){
+
+      title.textContent=`${NAME[sb.type]} · en obra ${Math.floor(100*sb.progress/CFG.buildTime)}%`;
+
+    } else if(rel&&call){
+
+      const n=workers(sb), free=S.villagers.filter(v=>isFree(v)).length;
+
+      const zona=RES_OF[sb.type]?` · ${KIND_NAME[RES_OF[sb.type]]} en zona: ${countRes(RES_OF[sb.type],zoneOf(sb))}`:'';
+
+      title.textContent=`${NAME[sb.type]} · trabajan ${n}/${SLOTS[sb.type]||'-'} · velocidad ${pctTxt(sb)}${zona}`;
+
+      rel.classList.toggle('off',n===0);
+
+      call.classList.toggle('off',free===0||!canStaff(sb));
+
+      call.firstChild.textContent=`+ Llamar aldeano libre (${free} libres)`;
+
+    }
+
+    if(upg&&UPG[sb.type]){
+
+      const lvl=sb.lvl||0, maxed=lvl>=maxOf(sb);
+
+      upg.querySelector('.ulab').textContent=maxed?`${UPG[sb.type].name} · máximo`:`${UPG[sb.type].name} ${lvl}/${maxOf(sb)}`;
+
+      upg.classList.toggle('off',maxed||!can(UPG[sb.type].cost));
+
+    }
+
+  }
+
+}
+
+buildEl.addEventListener('click',e=>{
+
+  const b=e.target.closest('button');if(!b)return;
+
+  if(b.dataset.buy){buyVillager();return}
+
+  if(b.dataset.age){ageUp();return}
+
+  if(b.dataset.vwork){villWorkOpen=!villWorkOpen;buildBar();return}
+
+  if(b.dataset.vworkcancel){villWorkOpen=false;buildBar();return}
+
+  if(b.dataset.vtask){const sv=selVillager();if(sv)assignTask(sv,b.dataset.vtask);villWorkOpen=false;buildBar();return}
+
+  if(b.dataset.vrelease){const sv=selVillager();if(sv)releaseOne(sv);return}
+
+  if(b.dataset.release){const sb=bOf(selected);if(sb)releaseVillager(sb);return}
+
+  if(b.dataset.call){const sb=bOf(selected);if(sb)callVillager(sb);return}
+
+  if(b.dataset.upgrade){const sb=bOf(selected);if(sb)upgradeBuilding(sb);return}
+
+  if(b.dataset.cancelbuild){const sb=bOf(selected);if(sb)cancelBuild(sb);return}
+
+  if(b.dataset.back){selected=null;selVill=null;villWorkOpen=false;buildBar();return}
+
+  if(b.dataset.tab){tab=b.dataset.tab;mode=null;buildBar();return}
+
+  if(b.dataset.t){
+
+    const t=b.dataset.t;
+
+    if(mode===t){mode=null}
+
+    else if(!can(COST[t])){log('Recursos insuficientes');return}
+
+    else mode=t;
+
+    refreshBar();
+
+  }
+
+});
+
+buildPartida();
+
+buildBar();
+
+const RES_HUD=[
+
+  {key:'madera', label:'Madera', tip:`Recogida: 1 madera por aldeano cada ${fmtTime(CFG.gatherTime)}. Cada yacimiento tiene ${CFG.resAmount} unidades. Se entrega cada ${CFG.carryMax}.`},
+
+  {key:'piedra', label:'Piedra', tip:`Recogida: 1 piedra por aldeano cada ${fmtTime(CFG.gatherTime)}. Cada yacimiento tiene ${CFG.resAmount} unidades. Se entrega cada ${CFG.carryMax}.`},
+
+  {key:'metal',  label:'Metal',  tip:`Recogida: 1 metal por aldeano cada ${fmtTime(CFG.gatherTime)}. Cada yacimiento tiene ${CFG.resAmount} unidades. Se entrega cada ${CFG.carryMax}.`},
+
+  {key:'comida', label:'Comida', tip:`Producción: 1 comida por granja cada ${fmtTime(CFG.farmTime)}. Pesca en el lago o en la cabaña de pesca: 1 comida por aldeano cada ${fmtTime(CFG.gatherTime)}. Consumo: 1 por aldeano cada ${fmtTime(CFG.foodEverySec)}.`}
+
+];
+
+function buildHud(){
+
+  hudEl.innerHTML=`<b>Aldea de Bloques</b><span class="map" id="hMap"></span><span id="hAge"></span>`+
+
+    RES_HUD.map(r=>`<span class="res" id="hr_${r.key}"><span id="hv_${r.key}"></span><span class="tip">⏱ ${r.tip}</span></span>`).join('')+
+
+    `<span id="hAld"></span><span id="hEst"></span><span id="hTime"></span>`;
+
+}
+
+buildHud();
 
 let hudTimer=0;
 
@@ -728,27 +2292,23 @@ function refreshHud(dt){
 
   hudTimer-=dt;if(hudTimer>0)return;hudTimer=0.25;
 
-  const r=S.res;
+  document.getElementById('hMap').textContent=`Mapa: ${CFG.themes[S.theme].name}`;
 
-  hudEl.innerHTML=`<b>Aldea de Bloques</b>
+  document.getElementById('hAge').textContent=`Edad: ${AGES[S.age].name}`;
 
-    <span>Madera ${Math.floor(r.madera)}</span><span>Piedra ${Math.floor(r.piedra)}</span>
+  for(const r of RES_HUD)document.getElementById('hv_'+r.key).textContent=`${r.label} ${Math.floor(S.res[r.key])}`;
 
-    <span>Metal ${Math.floor(r.metal)}</span><span>Comida ${Math.floor(r.comida)}</span>
+  document.getElementById('hAld').textContent=`Aldeanos ${S.villagers.length}/${cap()}`;
 
-    <span>Aldeanos ${S.villagers.length}/${cap()}</span>
+  document.getElementById('hEst').textContent=paused?'PAUSA':'x'+speed;
 
-    <span>${paused?'PAUSA':'x'+speed}</span>`;
+  document.getElementById('hTime').textContent='⏱ '+fmtClock(S.time);
 
-  msgEl.textContent=S.log.join('  ·  ');
+  // Los mensajes se muestran en 3 líneas, de arriba hacia abajo (el más reciente primero)
 
-  panelEl.querySelectorAll('button[data-t]').forEach(btn=>{
+  msgEl.replaceChildren(...S.log.slice(0,3).map(m=>{const d=document.createElement('div');d.textContent=m;return d}));
 
-    btn.disabled=!can(COST[btn.dataset.t]);
-
-    btn.classList.toggle('sel',mode===btn.dataset.t);
-
-  });
+  refreshBar();
 
 }
 
@@ -784,13 +2344,11 @@ function frame(now){
 
 requestAnimationFrame(frame);
 
-/* ===== PERSISTENCIA LOCAL (preparación para jugar online) ===== */
+/* ===== PERSISTENCIA LOCAL ===== */
 
 setInterval(()=>localStorage.setItem(CFG.saveKey,JSON.stringify(S)),10000);
 
 addEventListener('beforeunload',()=>localStorage.setItem(CFG.saveKey,JSON.stringify(S)));
-
-// Punto de extensión: el estado es un objeto JSON; más adelante un servidor podrá recibirlo y validarlo.
 
 window.aldea={state:()=>S,config:CFG};
 
