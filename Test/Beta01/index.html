@@ -8,7 +8,7 @@
 
 <meta name="viewport" content="width=device-width,initial-scale=1">
 
-<title>Aldea de Bloques - Avance v0.1</title>
+<title>Aldea de Bloques - Avance v0.4</title>
 
 <style>
 
@@ -54,9 +54,17 @@
 
 const CFG = {
 
-  version:'0.1.0', tile:32, mapW:48, mapH:36, seed:20240,
+  version:'0.4.0', tile:32, mapW:48, mapH:36, seed:20240,
 
-  startVillagers:3, villagerSpeed:1.6, gatherTime:2, carryMax:5,
+  startVillagers:3, villagerSpeed:1.6,
+
+  gatherTime:60,          // segundos de juego por unidad (1 unidad por minuto)
+
+  perTileWorkers:1,       // cada recurso del mapa admite 1 aldeano a la vez
+
+  infiniteResources:true, // los recursos del mapa no se agotan
+
+  carryMax:3,             // unidades que lleva un aldeano antes de depositar
 
   farmTime:4, eatRate:0.03, spawnEvery:12, housePop:4, baseCap:3,
 
@@ -100,7 +108,7 @@ function makeWorld(){
 
   const cx=CFG.mapW/2, cy=CFG.mapH/2;
 
-  function blob(type,count,rad,mn,mx){
+  function blob(type,count,rad){
 
     for(let k=0;k<count;k++){
 
@@ -118,7 +126,7 @@ function makeWorld(){
 
         if(Math.hypot(x-bx,y-by)<=rad*(0.6+rng()*0.5)){
 
-          g[y][x]=type==='water'?{t:'water',n:0}:{t:type,n:mn+Math.floor(rng()*(mx-mn+1))};
+          g[y][x]={t:type,n:0};
 
         }
 
@@ -128,13 +136,13 @@ function makeWorld(){
 
   }
 
-  blob('tree',6,3,3,6);
+  blob('tree',6,3);
 
-  blob('stone',3,2,4,8);
+  blob('stone',3,2);
 
-  blob('metal',2,2,3,5);
+  blob('metal',2,2);
 
-  blob('water',1,3,0,0);
+  blob('water',1,3);
 
   for(let y=0;y<CFG.mapH;y++)for(let x=0;x<CFG.mapW;x++)
 
@@ -165,6 +173,7 @@ function newState(){
 function loadState(){try{const s=JSON.parse(localStorage.getItem(CFG.saveKey));return s&&s.grid?s:null}catch(e){return null}}
 
 let S;
+
 S=loadState()||newState();
 
 /* ===== CONSULTAS ===== */
@@ -187,7 +196,23 @@ const pay=c=>{for(const[k,v]of Object.entries(c))S.res[k]-=v};
 
 function log(m){S.log.unshift(m);S.log=S.log.slice(0,4)}
 
-function nearestRes(type,x,y){
+// ¿Está este tile de recurso ocupado por otro aldeano que va o recolecta en él?
+
+function claimed(x,y,self){
+
+  return S.villagers.some(o=>o!==self&&(o.state==='go'||o.state==='gather')&&o.target&&o.target.x===x&&o.target.y===y);
+
+}
+
+function anyRes(type){
+
+  return S.grid.some(row=>row.some(t=>t.t===type));
+
+}
+
+// Recurso libre más cercano a un punto (el edificio del aldeano, no su posición actual)
+
+function nearestFreeRes(type,x,y,self){
 
   let best=null,bd=1e9;
 
@@ -195,7 +220,11 @@ function nearestRes(type,x,y){
 
     const t=S.grid[yy][xx];
 
-    if(t.t===type&&t.n>0){const d=Math.hypot(xx+.5-x,yy+.5-y);if(d<bd){bd=d;best={x:xx,y:yy}}}
+    if(t.t!==type||claimed(xx,yy,self))continue;
+
+    const d=Math.hypot(xx+.5-x,yy+.5-y);
+
+    if(d<bd){bd=d;best={x:xx,y:yy}}
 
   }
 
@@ -205,7 +234,9 @@ function nearestRes(type,x,y){
 
 function findJob(){
 
-  return S.buildings.find(b=>SLOTS[b.type]&&workers(b)<SLOTS[b.type]&&(b.type==='granja'||nearestRes(RES_OF[b.type],b.x+1,b.y+1)));
+  return S.buildings.find(b=>SLOTS[b.type]&&workers(b)<SLOTS[b.type]&&
+
+    (b.type==='granja'||nearestFreeRes(RES_OF[b.type],b.x+1,b.y+1,null)));
 
 }
 
@@ -241,13 +272,29 @@ function updateVillager(v,dt){
 
   const c=center(storehouse());
 
-  // 1) Depositar la carga en el centro
+  // 1) Entregar la carga en el edificio de su trabajo (o en el centro si no tiene trabajo)
 
   if(v.carry>0&&(!v.job||v.state==='store')){
 
     v.state='store';
 
-    if(moveTo(v,c.x,c.y,dt)){S.res[v.ct]+=v.carry;log(`+${v.carry} ${v.ct}`);v.carry=0;v.state=v.job?'seek':'idle'}
+    const b=v.job?bOf(v.job):null;
+
+    const dest=b?center(b):c;
+
+    if(moveTo(v,dest.x,dest.y,dt)){
+
+      S.res[v.ct]+=v.carry;
+
+      log(`+${v.carry} ${v.ct}`);
+
+      v.carry=0;
+
+      v.state=v.job?'seek':'idle';
+
+      v.target=null;
+
+    }
 
     return;
 
@@ -267,7 +314,7 @@ function updateVillager(v,dt){
 
       const b=findJob();
 
-      if(b){v.job=b.id;v.state=b.type==='granja'?'go':'seek';v.target=null;return}
+      if(b){v.job=b.id;v.state=b.type==='granja'?'go':'seek';v.target=null;v.wait=0;return}
 
     }
 
@@ -297,7 +344,9 @@ function updateVillager(v,dt){
 
   }
 
-  // 4) Recursos: buscar -> ir -> recolectar -> (llevar al centro)
+  // 4) Recursos: buscar tile libre cerca del edificio -> ir -> recolectar (1 unidad/min)
+
+  //    -> cuando lleva carryMax, entregar en el edificio
 
   const rt=RES_OF[b.type];
 
@@ -305,9 +354,21 @@ function updateVillager(v,dt){
 
     case 'seek':{
 
-      const t=nearestRes(rt,v.x,v.y);
+      if(v.wait>0){v.wait-=dt;break}
 
-      if(!t){v.job=null;v.state='idle';v.wait=5;log(`Sin ${RES_NAME[rt]} cerca: el aldeano queda libre`);break}
+      if(v.carry>=CFG.carryMax){v.state='store';break}
+
+      const t=nearestFreeRes(rt,b.x+1,b.y+1,v);
+
+      if(!t){
+
+        if(!anyRes(rt)){v.job=null;v.state='idle';v.wait=5;log(`Sin ${RES_NAME[rt]} en el mapa: el aldeano queda libre`);break}
+
+        // Hay recursos pero todos ocupados: espera su turno
+
+        v.wait=2;break;
+
+      }
 
       v.target=t;v.state='go';break;
 
@@ -329,15 +390,15 @@ function updateVillager(v,dt){
 
       const tile=S.grid[v.target.y][v.target.x];
 
-      if(tile.t!==rt||tile.n<=0){v.state='seek';break}
+      if(tile.t!==rt){v.state='seek';v.target=null;break}
 
-      tile.n--;v.carry++;v.ct=RES_NAME[rt];
+      // Recurso infinito: el tile no se modifica, solo se extrae una unidad
 
-      if(tile.n<=0){tile.t='grass';tile.n=0}
+      v.carry++;v.ct=RES_NAME[rt];
 
-      if(v.carry>=CFG.carryMax)v.state='store';
+      if(v.carry>=CFG.carryMax){v.state='store';v.target=null}
 
-      else if(tile.t!==rt)v.state='seek';
+      else{v.state='seek';v.target=null}
 
       break;
 
@@ -443,7 +504,23 @@ function drawTile(t,x,y,px,py){
 
   }
 
-  if(t.n>0){ctx.fillStyle='#fff';ctx.font='10px monospace';ctx.fillText(t.n,px+T-10,py+T-3)}
+}
+
+// Anillo de progreso alrededor del aldeano (p entre 0 y 1)
+
+function drawRing(x,y,p){
+
+  const r=13;
+
+  ctx.lineWidth=3;
+
+  ctx.strokeStyle='rgba(0,0,0,.45)';
+
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.stroke();
+
+  ctx.strokeStyle='#ffd87a';
+
+  ctx.beginPath();ctx.arc(x,y,r,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,Math.max(0,p)));ctx.stroke();
 
 }
 
@@ -460,6 +537,20 @@ function draw(){
   const x1=Math.min(CFG.mapW-1,Math.floor((cam.x+cv.width)/T)),y1=Math.min(CFG.mapH-1,Math.floor((cam.y+cv.height)/T));
 
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)drawTile(S.grid[y][x],x,y,x*T,y*T);
+
+  // Marca los recursos que ya tienen un aldeano trabajando
+
+  for(const v of S.villagers){
+
+    if((v.state==='go'||v.state==='gather')&&v.target){
+
+      ctx.strokeStyle='#ffd87a';ctx.lineWidth=2;
+
+      ctx.strokeRect(v.target.x*T+3,v.target.y*T+3,T-6,T-6);
+
+    }
+
+  }
 
   for(const b of S.buildings){
 
@@ -503,7 +594,21 @@ function draw(){
 
     ctx.fillStyle='#8a5a3a';ctx.fillRect(px-1,py-6,2,3);
 
-    if(v.carry>0){ctx.fillStyle=RES_COL[v.ct];ctx.fillRect(px+3,py-12,5,5)}
+    if(v.carry>0){
+
+      ctx.fillStyle=RES_COL[v.ct];ctx.fillRect(px+3,py-12,5,5);
+
+      ctx.fillStyle='#fff';ctx.font='9px monospace';ctx.fillText(v.carry+'/'+CFG.carryMax,px+9,py-13);
+
+    }
+
+    // Barra redonda de avance: recolectando (madera/piedra/metal) o produciendo (granja)
+
+    const jb=v.job?bOf(v.job):null;
+
+    if(v.state==='gather')drawRing(px+4,py+1,v.timer/CFG.gatherTime);
+
+    else if(v.state==='work'&&jb&&jb.type==='granja')drawRing(px+4,py+1,v.timer/CFG.farmTime);
 
   }
 
@@ -595,7 +700,7 @@ function buildPanel(){
 
     <button data-act="reset">Nueva partida</button>
 
-    <small>Cámara: WASD o flechas. Velocidad: 1, 2, 3. Clic derecho cancela.<br>Versión ${CFG.version}</small>`;
+    <small>Cámara: WASD o flechas. Velocidad: 1, 2, 3. Clic derecho cancela.<br>Recolección: 1 unidad/min por aldeano. Recursos infinitos.<br>Cada recurso admite 1 aldeano. Entrega cada ${CFG.carryMax} unidades en su edificio.<br>Versión ${CFG.version}</small>`;
 
   panelEl.innerHTML=html;
 
